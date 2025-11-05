@@ -18,15 +18,20 @@ export MULTI_MODA_SAVE_PATH="/tmp/hunyuan_image3/png/"
 ############################################
 # Uncomment the next line for nsys profiling
 # nsys launch --trace-fork-before-exec true --session test -t cuda,cublas,cudnn,nvtx --cuda-graph-trace=node \
+VLLM_ALLOW_LONG_MAX_MODEL_LEN=1 \
+VLLM_WORKER_MULTIPROC_METHOD=spawn \
 vllm serve "$model_path" \
     --trust-remote-code \
     --served-model-name vllm_hunyuan_image3 \
-    --max-model-len 10000 \
-    --gpu-memory-utilization 0.6 \
+    --max-model-len 1000 \
+    --gpu-memory-utilization 0.9 \
     --no-enable-prefix-caching \
     --no-enable-chunked-prefill \
-    --max-num-batched-tokens 10000 \
+    --max-num-batched-tokens 1000 \
     --max-num-seqs 1 \
     --enforce-eager \
     --trust-request-chat-template \
-    -tp 8
+    --block-size 64 \
+    --dtype=float16 \
+    --quantization fp8 \
+    -tp 4

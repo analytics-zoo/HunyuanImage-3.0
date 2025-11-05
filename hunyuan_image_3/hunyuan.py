@@ -24,7 +24,7 @@ import torch.utils.checkpoint
 from einops import rearrange
 from torch import Tensor
 from torch import nn
-from torch.cuda import nvtx
+# from torch.cuda import nvtx
 from transformers.activations import ACT2FN
 from transformers.cache_utils import Cache, StaticCache
 from transformers.generation.logits_process import LogitsProcessorList
@@ -1107,7 +1107,7 @@ class HunyuanMoE(nn.Module):
             assert flashinfer is not None, "When using fused_moe, flashinfer must be installed."
 
     def forward(self, hidden_states):
-        torch.cuda.set_device(hidden_states.device.index)
+        torch.xpu.set_device(hidden_states.device.index)
         bsz, seq_len, hidden_size = hidden_states.shape
 
         if self.config.use_mixed_mlp_moe:
@@ -1277,7 +1277,7 @@ class HunyuanImage3SDPAAttention(nn.Module):
         # SDPA with memory-efficient backend is currently (torch==2.1.2) bugged with non-contiguous inputs with
         # custom attn_mask,
         # Reference: https://github.com/pytorch/pytorch/issues/112577.
-        if query_states.device.type == "cuda" and attention_mask is not None:
+        if query_states.device.type == "xpu" and attention_mask is not None:
             query_states = query_states.contiguous()
             key_states = key_states.contiguous()
             value_states = value_states.contiguous()
@@ -1348,7 +1348,7 @@ class HunyuanImage3FlashAttention2(HunyuanImage3SDPAAttention):
         # SDPA with memory-efficient backend is currently (torch==2.1.2) bugged with non-contiguous inputs with
         # custom attn_mask,
         # Reference: https://github.com/pytorch/pytorch/issues/112577.
-        if query_states.device.type == "cuda" and attention_mask is not None:
+        if query_states.device.type == "xpu" and attention_mask is not None:
             query_states = query_states.contiguous()
             key_states = key_states.contiguous()
             value_states = value_states.contiguous()
@@ -1865,6 +1865,7 @@ class HunyuanImage3ForCausalMM(HunyuanImage3PreTrainedModel, GenerationMixin):
             t_emb = self.time_embed(ts)
             image_seq, token_h, token_w = self.patch_embed(images, t_emb)
             image_scatter_index = index.masked_select(image_mask.bool()).reshape(batch_size, -1)
+            image_seq = image_seq.to(x.dtype)
             x.scatter_(
                 dim=1,
                 index=image_scatter_index.unsqueeze(-1).repeat(1, 1, n_embd),
@@ -1881,7 +1882,7 @@ class HunyuanImage3ForCausalMM(HunyuanImage3PreTrainedModel, GenerationMixin):
     ):
         batch_size, seq_len, n_embd = x.shape
         # batch_size x n x n_embd
-        timestep_scatter_src = self.timestep_emb(t.reshape(-1)).reshape(batch_size, -1, n_embd)
+        timestep_scatter_src = self.timestep_emb(t.reshape(-1)).reshape(batch_size, -1, n_embd).to(x.dtype)
         x.scatter_(
             dim=1,
             index=timestep_scatter_index.unsqueeze(-1).repeat(1, 1, n_embd),
@@ -2118,7 +2119,7 @@ class HunyuanImage3ForCausalMM(HunyuanImage3PreTrainedModel, GenerationMixin):
     def vae_encode(self, image, cfg_factor=1):
         config = self.vae.config
 
-        with torch.autocast(device_type="cuda", dtype=torch.float16, enabled=True):
+        with torch.autocast(device_type="xpu", dtype=torch.float16, enabled=True):
             vae_encode_result = self.vae.encode(image)
             if isinstance(vae_encode_result, torch.Tensor):
                 latents = vae_encode_result
@@ -2555,7 +2556,7 @@ class HunyuanImage3ForCausalMM(HunyuanImage3PreTrainedModel, GenerationMixin):
             print(info_str)
 
         if mode == "gen_text":
-            with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=True):
+            with torch.autocast(device_type="xpu", dtype=torch.float16, enabled=True):
                 return super().generate(
                     inputs,
                     generation_config,
